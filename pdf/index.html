@@ -1,0 +1,1030 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>All-in-One PDF Tool | YK-Labs</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- pdf-lib (PDF操作) -->
+    <script src="https://unpkg.com/pdf-lib/dist/pdf-lib.min.js"></script>
+    <!-- JSZip (ZIP圧縮用) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <!-- PDF.js (PDF描画用) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script>
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    </script>
+    <style>
+        body { font-family: 'Helvetica Neue', Arial, sans-serif; }
+        
+        /* ドラッグ&ドロップのアクティブ状態 */
+        .drag-active { 
+            border: 2px dashed #3b82f6 !important; 
+            background-color: #eff6ff !important; 
+        }
+        
+        .tab-active { border-bottom: 2px solid #2563eb; color: #2563eb; font-weight: 600; }
+        .tab-inactive { color: #6b7280; }
+        .tab-inactive:hover { color: #374151; }
+        
+        /* カード操作 */
+        .thumb-card { transition: transform 0.2s, box-shadow 0.2s; cursor: grab; }
+        .thumb-card:active { cursor: grabbing; }
+        .thumb-card:hover { transform: translateY(-2px); box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); }
+        .thumb-deleted { opacity: 0.4; filter: grayscale(100%); transform: scale(0.9); }
+        
+        /* リスト並べ替え用 */
+        .sortable-item { cursor: grab; transition: background-color 0.2s; }
+        .sortable-item:active { cursor: grabbing; }
+        .sort-dragging { opacity: 0.5; background-color: #eff6ff; border: 2px dashed #3b82f6; transform: scale(0.98); }
+        
+        /* ページ編集用ドラッグスタイル */
+        .card-dragging { opacity: 0.4; border: 2px dashed #2563eb; }
+        .card-drag-over { border-right: 4px solid #2563eb; padding-right: 4px; }
+
+        /* タブスクロール (モバイル用) */
+        .scrollbar-hide::-webkit-scrollbar { display: none; }
+        .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen flex flex-col">
+
+    <!-- Header -->
+    <header class="bg-white shadow-sm z-20 sticky top-0">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center space-x-3">
+                <a href="/" class="flex items-center text-gray-900 hover:text-blue-600 transition-colors">
+                    <svg class="h-8 w-8 text-blue-600 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+                    </svg>
+                    <h1 class="text-xl font-bold">All-in-One PDF Tool</h1>
+                </a>
+            </div>
+            <div class="flex items-center space-x-4 text-sm">
+                <a href="/en/pdf/" class="text-gray-500 hover:text-blue-600 font-medium border px-2 py-1 rounded">EN</a>
+                <span class="hidden sm:inline text-gray-400">|</span>
+                <span class="hidden sm:inline text-gray-500">登録不要・完全無料</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Navigation Tabs -->
+    <div class="bg-white border-b sticky top-16 z-10 shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <nav class="-mb-px flex space-x-6 overflow-x-auto scrollbar-hide" aria-label="Tabs">
+                <button onclick="switchTab('edit')" id="tab-btn-edit" class="tab-active whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm flex-shrink-0">
+                    ページ編集
+                </button>
+                <button onclick="switchTab('merge')" id="tab-btn-merge" class="tab-inactive whitespace-nowrap py-4 px-1 border-b-2 border-transparent font-medium text-sm flex-shrink-0">
+                    結合
+                </button>
+                <button onclick="switchTab('number')" id="tab-btn-number" class="tab-inactive whitespace-nowrap py-4 px-1 border-b-2 border-transparent font-medium text-sm flex-shrink-0">
+                    ページ番号
+                </button>
+                <button onclick="switchTab('pdf2img')" id="tab-btn-pdf2img" class="tab-inactive whitespace-nowrap py-4 px-1 border-b-2 border-transparent font-medium text-sm flex-shrink-0">
+                    PDF→画像
+                </button>
+                <button onclick="switchTab('img2pdf')" id="tab-btn-img2pdf" class="tab-inactive whitespace-nowrap py-4 px-1 border-b-2 border-transparent font-medium text-sm flex-shrink-0">
+                    画像→PDF
+                </button>
+            </nav>
+        </div>
+    </div>
+
+    <!-- Main Content Area -->
+    <main class="flex-grow max-w-7xl mx-auto w-full p-4">
+        
+        <!-- ==================== TAB 1: EDIT (PAGE EDITOR) ==================== -->
+        <div id="tab-content-edit" class="">
+            <div class="flex flex-col lg:flex-row gap-6 h-full">
+                <!-- Left: Controls -->
+                <div class="w-full lg:w-1/3 flex flex-col gap-6">
+                    <div class="bg-white shadow rounded-xl p-6">
+                        <h2 class="text-lg font-semibold text-gray-700 mb-4">ファイル読み込み</h2>
+                        <div id="drop-zone-edit" class="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center transition-colors cursor-pointer hover:bg-gray-50">
+                            <input type="file" id="file-input-edit" accept="application/pdf" class="hidden">
+                            <div class="space-y-2 pointer-events-none">
+                                <svg class="mx-auto h-10 w-10 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
+                                <span class="block text-sm font-medium text-blue-600 mt-2">PDFをドラッグ&ドロップ</span>
+                            </div>
+                        </div>
+                        <div id="file-info-edit" class="hidden mt-4 bg-blue-50 border border-blue-200 rounded-md p-3 flex items-center justify-between">
+                            <span id="filename-edit" class="text-sm font-medium text-blue-800 truncate flex-1">file.pdf</span>
+                            <button onclick="clearEditFile()" class="text-blue-400 hover:text-blue-600 ml-2">✕</button>
+                        </div>
+                    </div>
+
+                    <div id="controls-edit" class="bg-white shadow rounded-xl p-6 opacity-50 pointer-events-none transition-opacity">
+                        <h2 class="text-lg font-semibold text-gray-700 mb-4">編集アクション</h2>
+                        
+                        <div class="space-y-3">
+                            <div class="p-3 bg-gray-50 rounded text-xs text-gray-600 space-y-2">
+                                <p><span class="font-bold">並べ替え:</span> カードをドラッグ&ドロップ</p>
+                                <p><span class="font-bold">回転/削除:</span> カード上のボタンを使用</p>
+                            </div>
+
+                            <button onclick="addBlankPage()" class="w-full py-2 px-4 rounded-md border border-dashed border-gray-400 text-sm font-medium text-gray-600 hover:bg-gray-50 hover:border-gray-500 transition-colors flex items-center justify-center gap-2">
+                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 13h6m-3-3v6m-9 1V7a2 2 0 012-2h6l2 2h6a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z" /></svg>
+                                白紙ページを末尾に追加
+                            </button>
+
+                            <hr class="border-gray-200 my-2">
+
+                            <button id="btn-save-edit" class="w-full py-3 px-4 rounded-md shadow-sm text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 transition-colors">
+                                編集内容を保存 (PDF)
+                            </button>
+                            
+                            <div class="pt-2">
+                                <button id="btn-split-zip" class="w-full py-2 px-4 rounded-md border border-gray-300 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors">
+                                    全ページ分割 (ZIP)
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Right: Visual Grid -->
+                <div class="w-full lg:w-2/3 bg-white shadow rounded-xl p-6 flex flex-col min-h-[500px]">
+                    <div class="flex justify-between items-center mb-4">
+                        <h2 class="text-lg font-semibold text-gray-700">ページ一覧</h2>
+                        <div id="edit-stats" class="text-xs text-gray-500"></div>
+                    </div>
+                    
+                    <div id="grid-container-edit" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4 overflow-y-auto max-h-[80vh] p-1 relative">
+                        <div id="edit-placeholder" class="col-span-full text-center text-gray-400 py-20">
+                            左側でPDFを選択してください
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ==================== TAB 2: MERGE (結合) ==================== -->
+        <div id="tab-content-merge" class="hidden max-w-4xl mx-auto">
+             <div class="bg-white shadow rounded-xl p-8">
+                <h2 class="text-xl font-bold text-gray-800 mb-6">PDFを結合</h2>
+                
+                <div id="merge-initial-drop" class="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center transition-colors cursor-pointer hover:bg-gray-50 mb-6">
+                    <input type="file" id="file-input-merge" accept="application/pdf" multiple class="hidden">
+                    <div class="space-y-2 pointer-events-none">
+                        <svg class="mx-auto h-12 w-12 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 13h6m-3-3v6m5 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+                        <div class="text-gray-600 mt-2">複数のPDFをドラッグ&ドロップ<br><span class="text-xs">(Shift/Ctrlキーで複数選択も可)</span></div>
+                    </div>
+                </div>
+                
+                <div id="merge-list-container" class="hidden rounded-lg p-2 transition-colors">
+                    <div class="flex justify-between items-center mb-4 px-2">
+                        <h3 class="text-sm font-bold text-gray-700">結合リスト (ドラッグで並べ替え)</h3>
+                        <button onclick="document.getElementById('file-input-merge').click()" class="text-sm text-blue-600 hover:text-blue-800 flex items-center">
+                            <svg class="w-4 h-4 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg>
+                            ファイルを追加
+                        </button>
+                    </div>
+                    
+                    <ul id="merge-file-list" class="space-y-3 mb-6">
+                        <!-- List items injected here -->
+                    </ul>
+                    
+                    <button id="btn-execute-merge" class="w-full py-4 px-4 rounded-md shadow-sm text-lg font-bold text-white bg-blue-600 hover:bg-blue-700 transition-colors">
+                        結合してダウンロード
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ==================== TAB 3: NUMBERING (ページ番号) ==================== -->
+        <div id="tab-content-number" class="hidden flex flex-col lg:flex-row gap-6">
+            <div class="w-full lg:w-1/3 flex flex-col gap-6">
+                <div class="bg-white shadow rounded-xl p-6">
+                    <h2 class="text-lg font-semibold text-gray-700 mb-4">ファイル読み込み</h2>
+                    <div id="drop-zone-number" class="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center transition-colors cursor-pointer hover:bg-gray-50">
+                        <input type="file" id="file-input-number" accept="application/pdf" class="hidden">
+                        <div class="space-y-2 pointer-events-none">
+                            <svg class="mx-auto h-10 w-10 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 2H7a2 2 0 00-2 2v15a2 2 0 002 2z" />
+                            </svg>
+                            <span class="block text-sm font-medium text-blue-600 mt-2">PDFをドラッグ&ドロップ</span>
+                        </div>
+                    </div>
+                    <div id="file-info-number" class="hidden mt-4 bg-blue-50 border border-blue-200 rounded-md p-3 flex items-center justify-between">
+                        <span id="filename-number" class="text-sm font-medium text-blue-800 truncate flex-1">file.pdf</span>
+                        <button id="remove-file-number" class="text-blue-400 hover:text-blue-600 ml-2">✕</button>
+                    </div>
+
+                    <div id="controls-number" class="mt-6 opacity-50 pointer-events-none transition-opacity">
+                        <h2 class="text-lg font-semibold text-gray-700 mb-4">設定</h2>
+                        <div class="space-y-4">
+                            <!-- 範囲設定 -->
+                            <div class="bg-gray-50 p-3 rounded-md border border-gray-200">
+                                <label class="block text-xs font-bold text-gray-500 mb-2 uppercase">適用範囲 (ページ番号)</label>
+                                <div class="flex items-center gap-2">
+                                    <input type="number" id="num-start" value="1" min="1" class="w-20 border rounded p-1 text-sm text-center" placeholder="開始">
+                                    <span class="text-gray-400">～</span>
+                                    <input type="number" id="num-end" class="w-20 border rounded p-1 text-sm text-center" placeholder="最後">
+                                </div>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">位置</label>
+                                <div class="grid grid-cols-3 gap-2">
+                                    <button type="button" class="pos-btn border rounded p-2 text-sm bg-white" data-pos="left">左下</button>
+                                    <button type="button" class="pos-btn border rounded p-2 text-sm bg-blue-50 border-blue-500 text-blue-700 ring-1 ring-blue-500" data-pos="center">中央下</button>
+                                    <button type="button" class="pos-btn border rounded p-2 text-sm bg-white" data-pos="right">右下</button>
+                                </div>
+                            </div>
+                            <div class="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">形式</label>
+                                    <select id="fmt-select" class="w-full border rounded p-2 text-sm"><option value="simple">1 / 5</option><option value="hyphen">- 1 -</option><option value="page">Page 1</option></select>
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">色</label>
+                                    <input type="color" id="fmt-color" value="#000000" class="h-9 w-full border rounded p-1 cursor-pointer">
+                                </div>
+                            </div>
+                            <button id="btn-exec-number" class="w-full py-3 bg-blue-600 text-white rounded font-bold hover:bg-blue-700">追加してダウンロード</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="w-full lg:w-2/3 bg-white shadow rounded-xl p-1 h-[500px]">
+                <div class="w-full h-full bg-gray-200 rounded relative">
+                     <iframe id="preview-number" class="w-full h-full border-0 rounded hidden"></iframe>
+                     <div id="placeholder-number" class="absolute inset-0 flex items-center justify-center text-gray-400">
+                         左側でPDFを選択してください
+                     </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ==================== TAB 4: PDF TO IMAGE ==================== -->
+        <div id="tab-content-pdf2img" class="hidden max-w-4xl mx-auto">
+            <div class="bg-white shadow rounded-xl p-8 mb-8">
+                <h2 class="text-xl font-bold text-gray-800 mb-2">PDFを画像に変換</h2>
+                <p class="text-sm text-gray-500 mb-6">複数のPDFを画像(JPEG/PNG)として抽出します。</p>
+
+                <div id="pdf2img-initial-drop" class="mb-6 border-2 border-dashed border-gray-300 rounded-lg p-8 text-center cursor-pointer hover:bg-gray-50 transition-colors">
+                    <input type="file" id="file-input-pdf2img" accept="application/pdf" multiple class="hidden">
+                    <div class="space-y-2 pointer-events-none">
+                        <svg class="mx-auto h-10 w-10 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                        </svg>
+                        <span class="block text-sm font-medium text-blue-600 mt-2">PDFをドラッグ&ドロップ (複数可)</span>
+                    </div>
+                </div>
+
+                <div id="pdf2img-controls" class="hidden">
+                    <div id="pdf2img-list-container" class="mb-6 rounded-lg p-2 transition-colors">
+                        <div class="flex justify-between items-center mb-4 px-2">
+                            <h3 class="text-sm font-bold text-gray-700">変換リスト (ドラッグで並べ替え)</h3>
+                            <button onclick="document.getElementById('file-input-pdf2img').click()" class="text-sm text-blue-600 hover:text-blue-800 flex items-center">
+                                <svg class="w-4 h-4 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg>
+                                ファイルを追加
+                            </button>
+                        </div>
+                        <ul id="pdf2img-list" class="space-y-3 mb-4"></ul>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6 p-4 bg-gray-50 rounded-lg border">
+                        <div>
+                            <label class="block text-sm font-bold text-gray-700 mb-1">出力形式</label>
+                            <select id="pdf2img-format" class="block w-full border rounded p-2">
+                                <option value="jpeg">JPEG (写真向け)</option>
+                                <option value="png">PNG (高画質)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-bold text-gray-700 mb-1">ファイル名の付け方</label>
+                            <select id="pdf2img-naming" class="block w-full border rounded p-2 mb-2">
+                                <option value="original">元ファイル名_ページ番号</option>
+                                <option value="sequential">指定名 + 連番</option>
+                            </select>
+                            <input type="text" id="pdf2img-custom-name" placeholder="例: image" class="w-full border rounded p-2 text-sm hidden" value="image">
+                        </div>
+                    </div>
+                    <button id="btn-exec-pdf2img" class="w-full py-3 bg-blue-600 text-white rounded font-bold hover:bg-blue-700">画像に変換してダウンロード (ZIP)</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ==================== TAB 5: IMAGE TO PDF ==================== -->
+        <div id="tab-content-img2pdf" class="hidden max-w-4xl mx-auto">
+            <div class="bg-white shadow rounded-xl p-8">
+                <h2 class="text-xl font-bold text-gray-800 mb-2">画像をPDFに変換</h2>
+                <p class="text-sm text-gray-500 mb-6">複数の画像をまとめて1つのPDFにします。</p>
+
+                <div id="img2pdf-initial-drop" class="mb-6 border-2 border-dashed border-gray-300 rounded-lg p-8 text-center cursor-pointer hover:bg-gray-50 transition-colors">
+                    <input type="file" id="file-input-img2pdf" accept="image/png, image/jpeg, image/jpg" multiple class="hidden">
+                    <div class="space-y-2 pointer-events-none">
+                        <svg class="mx-auto h-12 w-12 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                        </svg>
+                        <span class="block text-sm font-medium text-blue-600 mt-2">画像(JPG/PNG)をドラッグ&ドロップ<br><span class="text-xs">(複数選択可)</span></span>
+                    </div>
+                </div>
+
+                <div id="img2pdf-list-container" class="hidden rounded-lg p-2 transition-colors">
+                    <div class="flex justify-between items-center mb-4 px-2">
+                        <h3 class="text-sm font-bold text-gray-700">結合リスト (ドラッグで並べ替え)</h3>
+                        <button onclick="document.getElementById('file-input-img2pdf').click()" class="text-sm text-blue-600 hover:text-blue-800 flex items-center">
+                            <svg class="w-4 h-4 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg>
+                            ファイルを追加
+                        </button>
+                    </div>
+                    
+                    <ul id="img2pdf-list" class="space-y-3 mb-6"></ul>
+                    
+                    <button id="btn-exec-img2pdf" class="w-full py-3 bg-blue-600 text-white rounded font-bold hover:bg-blue-700">
+                        PDFを作成してダウンロード
+                    </button>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Script -->
+    <script>
+        const { PDFDocument, StandardFonts, rgb, degrees } = PDFLib;
+
+        // --- GLOBAL STATE ---
+        let editFileBuffer = null;
+        let editPageStates = []; 
+        let editPdfDoc = null;
+        let editPdfJsDoc = null;
+        let dragSrcIndex = null; 
+
+        // --- TAB SWITCHING ---
+        function switchTab(tabName) {
+            ['edit', 'merge', 'number', 'pdf2img', 'img2pdf'].forEach(t => {
+                document.getElementById(`tab-content-${t}`).classList.add('hidden');
+                const btn = document.getElementById(`tab-btn-${t}`);
+                btn.classList.remove('tab-active', 'border-b-2', 'border-blue-600');
+                btn.classList.add('tab-inactive', 'border-transparent');
+            });
+            document.getElementById(`tab-content-${tabName}`).classList.remove('hidden');
+            const activeBtn = document.getElementById(`tab-btn-${tabName}`);
+            activeBtn.classList.remove('tab-inactive', 'border-transparent');
+            activeBtn.classList.add('tab-active', 'border-b-2', 'border-blue-600');
+        }
+
+        // --- DRAG & DROP UTILITY ---
+        function setupDragDrop(zoneId, inputId, callback) {
+            const zone = document.getElementById(zoneId);
+            const input = document.getElementById(inputId);
+
+            if (!zone || !input) return;
+
+            zone.addEventListener('click', (e) => {
+                if(e.target.tagName !== 'BUTTON' && !e.target.closest('button')) {
+                    input.click();
+                }
+            });
+            
+            zone.addEventListener('dragover', (e) => { 
+                e.preventDefault(); 
+                if(e.dataTransfer.types.includes('Files')) {
+                    zone.classList.add('drag-active'); 
+                }
+            });
+            
+            zone.addEventListener('dragleave', () => { 
+                zone.classList.remove('drag-active'); 
+            });
+            
+            zone.addEventListener('drop', (e) => {
+                e.preventDefault();
+                zone.classList.remove('drag-active');
+                if (e.dataTransfer.files.length) callback(e.dataTransfer.files);
+            });
+
+            input.addEventListener('change', (e) => {
+                if (e.target.files.length) callback(e.target.files);
+                input.value = '';
+            });
+        }
+
+        // ========================
+        // TAB 1: EDIT
+        // ========================
+        setupDragDrop('drop-zone-edit', 'file-input-edit', (files) => handleEditFile(files[0]));
+
+        async function handleEditFile(file) {
+            if(!file || file.type !== 'application/pdf') return alert('PDFを選択してください');
+            
+            document.getElementById('filename-edit').innerText = file.name;
+            document.getElementById('drop-zone-edit').classList.add('hidden');
+            document.getElementById('file-info-edit').classList.remove('hidden');
+            document.getElementById('controls-edit').classList.remove('opacity-50', 'pointer-events-none');
+            document.getElementById('edit-placeholder').innerText = "読み込み中...";
+
+            const reader = new FileReader();
+            reader.onload = async (e) => {
+                editFileBuffer = e.target.result;
+                try {
+                    editPdfDoc = await PDFDocument.load(editFileBuffer);
+                    const pdfJsLoading = pdfjsLib.getDocument(new Uint8Array(editFileBuffer));
+                    editPdfJsDoc = await pdfJsLoading.promise;
+                    
+                    const pageCount = editPdfDoc.getPageCount();
+                    editPageStates = Array.from({length: pageCount}, (_, i) => ({ rotation: 0, deleted: false, originalIndex: i }));
+                    
+                    renderEditGrid();
+                    updateEditStats();
+                } catch(err) {
+                    console.error(err);
+                    alert("PDF読み込みエラー");
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function clearEditFile() {
+            editFileBuffer = null;
+            editPageStates = [];
+            document.getElementById('drop-zone-edit').classList.remove('hidden');
+            document.getElementById('file-info-edit').classList.add('hidden');
+            document.getElementById('controls-edit').classList.add('opacity-50', 'pointer-events-none');
+            document.getElementById('grid-container-edit').innerHTML = '<div id="edit-placeholder" class="col-span-full text-center text-gray-400 py-20">左側でPDFを選択してください</div>';
+            document.getElementById('edit-stats').innerText = '';
+        }
+
+        function addBlankPage() {
+            editPageStates.push({ rotation: 0, deleted: false, originalIndex: -1 });
+            renderEditGrid();
+            updateEditStats();
+            const container = document.getElementById('grid-container-edit');
+            setTimeout(() => container.scrollTop = container.scrollHeight, 100);
+        }
+
+        function updateEditStats() {
+            const total = editPageStates.length;
+            const active = editPageStates.filter(p => !p.deleted).length;
+            document.getElementById('edit-stats').innerText = `全 ${total} ページ (有効: ${active})`;
+        }
+
+        async function renderEditGrid() {
+            const container = document.getElementById('grid-container-edit');
+            container.innerHTML = '';
+
+            for(let i=0; i < editPageStates.length; i++) {
+                const state = editPageStates[i];
+                const card = document.createElement('div');
+                card.className = `thumb-card bg-white border rounded p-2 flex flex-col items-center relative group ${state.deleted ? 'thumb-deleted' : ''}`;
+                card.draggable = true;
+                card.dataset.index = i;
+                
+                card.addEventListener('dragstart', handleDragStart);
+                card.addEventListener('dragover', handleDragOver);
+                card.addEventListener('dragleave', handleDragLeave);
+                card.addEventListener('drop', handleDrop);
+                card.addEventListener('dragend', handleDragEnd);
+
+                const tools = document.createElement('div');
+                tools.className = "absolute top-2 right-2 flex gap-1 z-10 opacity-0 group-hover:opacity-100 transition-opacity";
+                
+                if (state.originalIndex !== -1) {
+                    const btnRot = document.createElement('button');
+                    btnRot.className = "bg-white p-1 rounded-full shadow hover:bg-blue-50 text-blue-600";
+                    btnRot.innerHTML = `<svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>`;
+                    btnRot.title = "回転";
+                    btnRot.onclick = (e) => { e.stopPropagation(); rotatePage(i); };
+                    tools.appendChild(btnRot);
+                }
+
+                const btnDel = document.createElement('button');
+                btnDel.className = "bg-white p-1 rounded-full shadow hover:bg-red-50 text-red-500";
+                btnDel.innerHTML = `<svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>`;
+                btnDel.title = state.deleted ? "復元" : "削除";
+                btnDel.onclick = (e) => { e.stopPropagation(); toggleDeletePage(i); };
+                tools.appendChild(btnDel);
+
+                card.appendChild(tools);
+
+                const canvasCont = document.createElement('div');
+                canvasCont.className = "w-full h-40 flex items-center justify-center overflow-hidden mb-2 bg-gray-100 rounded transition-transform duration-300";
+                canvasCont.id = `canvas-cont-${i}`;
+                if(state.rotation !== 0) canvasCont.style.transform = `rotate(${state.rotation}deg)`;
+                
+                if (state.originalIndex !== -1) {
+                    const canvas = document.createElement('canvas');
+                    canvas.className = "max-w-full max-h-full object-contain";
+                    canvasCont.appendChild(canvas);
+                    renderThumbnailAsync(state.originalIndex + 1, canvas);
+                } else {
+                    canvasCont.classList.add('bg-white', 'border', 'border-gray-200');
+                    canvasCont.innerHTML = `<span class="text-gray-400 text-xs font-bold">白紙</span>`;
+                }
+                
+                card.appendChild(canvasCont);
+
+                const label = document.createElement('div');
+                label.className = "text-xs text-gray-500 font-mono";
+                label.innerText = state.originalIndex !== -1 ? `Page ${state.originalIndex + 1}` : `Blank`;
+                card.appendChild(label);
+
+                container.appendChild(card);
+            }
+        }
+
+        async function renderThumbnailAsync(pageNum, canvas) {
+            try {
+                const page = await editPdfJsDoc.getPage(pageNum);
+                const viewport = page.getViewport({ scale: 0.3 });
+                canvas.height = viewport.height;
+                canvas.width = viewport.width;
+                await page.render({ canvasContext: canvas.getContext('2d'), viewport: viewport }).promise;
+            } catch(e) { console.error(e); }
+        }
+
+        // Drag handlers
+        function handleDragStart(e) {
+            this.classList.add('card-dragging');
+            dragSrcIndex = parseInt(this.dataset.index);
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', dragSrcIndex);
+        }
+        function handleDragOver(e) { if (e.preventDefault) e.preventDefault(); return false; }
+        function handleDragLeave(e) { this.classList.remove('card-drag-over'); }
+        function handleDrop(e) {
+            e.stopPropagation();
+            const dropIndex = parseInt(this.dataset.index);
+            if (dragSrcIndex !== dropIndex) {
+                const item = editPageStates.splice(dragSrcIndex, 1)[0];
+                editPageStates.splice(dropIndex, 0, item);
+                renderEditGrid();
+            }
+            return false;
+        }
+        function handleDragEnd(e) {
+            document.querySelectorAll('.thumb-card').forEach(c => c.classList.remove('card-dragging', 'card-drag-over'));
+        }
+
+        function rotatePage(index) {
+            editPageStates[index].rotation = (editPageStates[index].rotation + 90) % 360;
+            const cont = document.getElementById(`canvas-cont-${index}`);
+            cont.style.transform = `rotate(${editPageStates[index].rotation}deg)`;
+        }
+        function toggleDeletePage(index) {
+            editPageStates[index].deleted = !editPageStates[index].deleted;
+            renderEditGrid();
+            updateEditStats();
+        }
+
+        document.getElementById('btn-save-edit').addEventListener('click', async () => {
+            const btn = document.getElementById('btn-save-edit');
+            btn.innerText = "処理中...";
+            btn.disabled = true;
+            try {
+                const newDoc = await PDFDocument.create();
+                let hasPages = false;
+                for (let i = 0; i < editPageStates.length; i++) {
+                    const state = editPageStates[i];
+                    if (state.deleted) continue;
+                    if (state.originalIndex !== -1) {
+                        const [copiedPage] = await newDoc.copyPages(editPdfDoc, [state.originalIndex]);
+                        if (state.rotation !== 0) copiedPage.setRotation(degrees(copiedPage.getRotation().angle + state.rotation));
+                        newDoc.addPage(copiedPage);
+                    } else {
+                        const size = editPdfDoc.getPageCount() > 0 ? editPdfDoc.getPages()[0].getSize() : { width: 595.28, height: 841.89 };
+                        newDoc.addPage([size.width, size.height]);
+                    }
+                    hasPages = true;
+                }
+                if(!hasPages) throw new Error("ページがすべて削除されています");
+                downloadBlob(await newDoc.save(), "edited.pdf");
+            } catch(e) { alert("エラー: " + e.message); } 
+            finally { btn.innerText = "編集内容を保存 (PDF)"; btn.disabled = false; }
+        });
+
+        document.getElementById('btn-split-zip').addEventListener('click', async () => {
+            const btn = document.getElementById('btn-split-zip');
+            btn.innerText = "ZIP作成中...";
+            btn.disabled = true;
+            try {
+                const zip = new JSZip();
+                let count = 0;
+                for(let i=0; i < editPageStates.length; i++) {
+                    const state = editPageStates[i];
+                    if (state.deleted) continue;
+                    count++;
+                    const newDoc = await PDFDocument.create();
+                    if (state.originalIndex !== -1) {
+                        const [page] = await newDoc.copyPages(editPdfDoc, [state.originalIndex]);
+                        if(state.rotation !== 0) page.setRotation(degrees(page.getRotation().angle + state.rotation));
+                        newDoc.addPage(page);
+                    } else {
+                        const size = editPdfDoc.getPageCount() > 0 ? editPdfDoc.getPages()[0].getSize() : { width: 595.28, height: 841.89 };
+                        newDoc.addPage([size.width, size.height]);
+                    }
+                    const bytes = await newDoc.save();
+                    zip.file(`page_${String(count).padStart(3,'0')}.pdf`, bytes);
+                }
+                const content = await zip.generateAsync({type:"blob"});
+                const link = document.createElement('a');
+                link.href = URL.createObjectURL(content);
+                link.download = "split_pages.zip";
+                link.click();
+            } catch(e) { alert(e.message); } 
+            finally { btn.innerText = "全ページ分割 (ZIP)"; btn.disabled = false; }
+        });
+
+        // ========================
+        // SHARED LIST RENDERING (THUMBNAIL SUPPORT)
+        // ========================
+        
+        async function renderSortableListWithThumbnail(listId, dataArray, prefix, containerId, dropZoneId) {
+            const list = document.getElementById(listId);
+            list.innerHTML = '';
+            
+            if(dataArray.length > 0) {
+                document.getElementById(containerId).classList.remove('hidden');
+                document.getElementById(dropZoneId).classList.add('hidden');
+            } else {
+                document.getElementById(containerId).classList.add('hidden');
+                document.getElementById(dropZoneId).classList.remove('hidden');
+                return;
+            }
+
+            for (let idx = 0; idx < dataArray.length; idx++) {
+                const f = dataArray[idx];
+                const li = document.createElement('li');
+                li.className = "sortable-item bg-white p-3 rounded-lg flex items-center shadow-sm border border-gray-200 gap-4";
+                li.draggable = true;
+                li.dataset.index = idx;
+
+                const handle = document.createElement('div');
+                handle.className = "text-gray-400 cursor-grab flex-shrink-0";
+                handle.innerHTML = `<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8h16M4 16h16" /></svg>`;
+                li.appendChild(handle);
+
+                const thumbContainer = document.createElement('div');
+                thumbContainer.className = "w-12 h-16 bg-gray-100 border rounded flex-shrink-0 flex items-center justify-center overflow-hidden";
+                
+                if (f.type === 'application/pdf') {
+                    const canvas = document.createElement('canvas');
+                    canvas.className = "max-w-full max-h-full";
+                    thumbContainer.appendChild(canvas);
+                    renderPdfThumbnail(f, canvas);
+                } else if (f.type.startsWith('image/')) {
+                    const img = document.createElement('img');
+                    img.src = URL.createObjectURL(f);
+                    img.className = "max-w-full max-h-full object-contain";
+                    thumbContainer.appendChild(img);
+                }
+                li.appendChild(thumbContainer);
+
+                const info = document.createElement('div');
+                info.className = "flex-grow min-w-0";
+                info.innerHTML = `
+                    <p class="text-sm font-medium text-gray-800 truncate">${f.name}</p>
+                    <p class="text-xs text-gray-500">${(f.size/1024).toFixed(0)} KB</p>
+                `;
+                li.appendChild(info);
+
+                const btnDel = document.createElement('button');
+                btnDel.className = "text-gray-400 hover:text-red-500 p-2 rounded-full hover:bg-red-50";
+                btnDel.innerHTML = `<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>`;
+                btnDel.onclick = () => {
+                    dataArray.splice(idx, 1);
+                    renderSortableListWithThumbnail(listId, dataArray, prefix, containerId, dropZoneId);
+                };
+                li.appendChild(btnDel);
+
+                li.addEventListener('dragstart', function(e) {
+                    this.classList.add('sort-dragging');
+                    e.dataTransfer.setData('text/plain', idx);
+                    e.dataTransfer.effectAllowed = 'move';
+                });
+                li.addEventListener('dragover', (e) => { e.preventDefault(); return false; });
+                li.addEventListener('drop', function(e) {
+                    e.stopPropagation();
+                    if(e.dataTransfer.types.includes('Files')) return; // Ignore file drops here
+
+                    const fromIdx = parseInt(e.dataTransfer.getData('text/plain'));
+                    const toIdx = parseInt(this.dataset.index);
+                    if (fromIdx !== toIdx && !isNaN(fromIdx)) {
+                        const item = dataArray.splice(fromIdx, 1)[0];
+                        dataArray.splice(toIdx, 0, item);
+                        renderSortableListWithThumbnail(listId, dataArray, prefix, containerId, dropZoneId);
+                    }
+                    return false;
+                });
+                li.addEventListener('dragend', function() { this.classList.remove('sort-dragging'); });
+
+                list.appendChild(li);
+            }
+        }
+
+        async function renderPdfThumbnail(file, canvas) {
+            try {
+                const arrayBuffer = await file.arrayBuffer();
+                const loadingTask = pdfjsLib.getDocument(new Uint8Array(arrayBuffer));
+                const pdf = await loadingTask.promise;
+                const page = await pdf.getPage(1); // Page 1
+                const viewport = page.getViewport({ scale: 0.3 }); // Small scale
+                canvas.height = viewport.height;
+                canvas.width = viewport.width;
+                await page.render({ canvasContext: canvas.getContext('2d'), viewport: viewport }).promise;
+            } catch (e) { console.error("Thumbnail error:", e); }
+        }
+
+        // ========================
+        // TAB 2: MERGE
+        // ========================
+        let mergeFiles = []; 
+        setupDragDrop('merge-initial-drop', 'file-input-merge', (files) => handleMergeFiles(files));
+        setupDragDrop('merge-list-container', 'file-input-merge', (files) => handleMergeFiles(files));
+
+        function handleMergeFiles(files) {
+            Array.from(files).forEach(f => {
+                if(f.type === 'application/pdf') mergeFiles.push(f);
+            });
+            renderSortableListWithThumbnail('merge-file-list', mergeFiles, 'merge', 'merge-list-container', 'merge-initial-drop');
+        }
+
+        document.getElementById('btn-execute-merge').addEventListener('click', async () => {
+            const btn = document.getElementById('btn-execute-merge');
+            btn.innerText = "結合中...";
+            try {
+                if(mergeFiles.length < 2) return alert("2つ以上のファイルを選択してください");
+                const mergedDoc = await PDFDocument.create();
+                for (const file of mergeFiles) {
+                    const ab = await file.arrayBuffer();
+                    const pdf = await PDFDocument.load(ab);
+                    const pages = await mergedDoc.copyPages(pdf, pdf.getPageIndices());
+                    pages.forEach(p => mergedDoc.addPage(p));
+                }
+                downloadBlob(await mergedDoc.save(), "merged.pdf");
+            } catch(e) { alert("結合エラー: " + e.message); }
+            finally { btn.innerText = "結合してダウンロード"; }
+        });
+
+        // ========================
+        // TAB 3: NUMBERING
+        // ========================
+        let numBuffer = null;
+        let numPos = 'center';
+
+        setupDragDrop('drop-zone-number', 'file-input-number', (files) => handleNumberFile(files[0]));
+        document.getElementById('remove-file-number').addEventListener('click', clearNumberFile);
+
+        async function handleNumberFile(file) {
+             if(!file || file.type !== 'application/pdf') return alert('PDFを選択してください');
+             document.getElementById('filename-number').innerText = file.name;
+             document.getElementById('drop-zone-number').classList.add('hidden');
+             document.getElementById('file-info-number').classList.remove('hidden');
+             document.getElementById('controls-number').classList.remove('opacity-50', 'pointer-events-none');
+             document.getElementById('placeholder-number').classList.add('hidden');
+             document.getElementById('preview-number').classList.remove('hidden');
+             const reader = new FileReader();
+             reader.onload = async (e) => {
+                 numBuffer = e.target.result;
+                 const pdf = await PDFDocument.load(numBuffer);
+                 document.getElementById('num-end').value = pdf.getPageCount();
+                 updateNumPreview();
+             };
+             reader.readAsArrayBuffer(file);
+        }
+
+        function clearNumberFile() {
+            numBuffer = null;
+            document.getElementById('drop-zone-number').classList.remove('hidden');
+            document.getElementById('file-info-number').classList.add('hidden');
+            document.getElementById('controls-number').classList.add('opacity-50', 'pointer-events-none');
+            document.getElementById('placeholder-number').classList.remove('hidden');
+            document.getElementById('preview-number').classList.add('hidden');
+        }
+
+        document.querySelectorAll('.pos-btn').forEach(b => {
+            b.addEventListener('click', (e) => {
+                document.querySelectorAll('.pos-btn').forEach(btn => {
+                    btn.classList.remove('bg-blue-50','border-blue-500','text-blue-700','ring-1');
+                    btn.classList.add('bg-white');
+                });
+                e.target.classList.remove('bg-white');
+                e.target.classList.add('bg-blue-50','border-blue-500','text-blue-700','ring-1');
+                numPos = e.target.dataset.pos;
+                updateNumPreview();
+            });
+        });
+        ['fmt-select', 'fmt-color', 'num-start', 'num-end'].forEach(id => {
+            document.getElementById(id).addEventListener('input', updateNumPreview);
+        });
+
+        async function updateNumPreview() {
+            if(!numBuffer) return;
+            try {
+                const pdf = await PDFDocument.load(numBuffer);
+                const font = await pdf.embedFont(StandardFonts.Helvetica);
+                const pages = pdf.getPages();
+                
+                const start = parseInt(document.getElementById('num-start').value) || 1;
+                const end = parseInt(document.getElementById('num-end').value) || pages.length;
+
+                const previewIndex = Math.max(0, start - 1);
+                if (previewIndex < pages.length) {
+                    const page = pages[previewIndex];
+                    const { width } = page.getSize();
+                    const fmt = document.getElementById('fmt-select').value;
+                    const col = hexToRgb(document.getElementById('fmt-color').value);
+                    
+                    let displayNum = previewIndex + 1;
+                    let txt = `${displayNum} / ${pages.length}`;
+                    if(fmt === 'hyphen') txt = `- ${displayNum} -`;
+                    if(fmt === 'page') txt = `Page ${displayNum}`;
+                    
+                    const size = 10;
+                    const tw = font.widthOfTextAtSize(txt, size);
+                    let x = 20;
+                    if(numPos === 'center') x = (width - tw)/2;
+                    if(numPos === 'right') x = width - tw - 20;
+                    
+                    if(previewIndex + 1 >= start && previewIndex + 1 <= end) {
+                        page.drawText(txt, { x, y: 20, size, font, color: rgb(col.r, col.g, col.b) });
+                    }
+
+                    const subDoc = await PDFDocument.create();
+                    const [cp] = await subDoc.copyPages(pdf, [previewIndex]);
+                    subDoc.addPage(cp);
+                    const bytes = await subDoc.save();
+                    const blob = new Blob([bytes], {type: 'application/pdf'});
+                    const url = URL.createObjectURL(blob);
+                    document.getElementById('preview-number').src = url + "#toolbar=0&view=FitH";
+                }
+            } catch(e) { console.error(e); }
+        }
+
+        document.getElementById('btn-exec-number').addEventListener('click', async () => {
+             if(!numBuffer) return;
+             try {
+                const pdf = await PDFDocument.load(numBuffer);
+                const font = await pdf.embedFont(StandardFonts.Helvetica);
+                const pages = pdf.getPages();
+                const fmt = document.getElementById('fmt-select').value;
+                const col = hexToRgb(document.getElementById('fmt-color').value);
+                const start = parseInt(document.getElementById('num-start').value) || 1;
+                const end = parseInt(document.getElementById('num-end').value) || pages.length;
+
+                pages.forEach((p, i) => {
+                    const pageNum = i + 1;
+                    if (pageNum < start || pageNum > end) return;
+                    let txt = `${pageNum} / ${pages.length}`;
+                    if(fmt === 'hyphen') txt = `- ${pageNum} -`;
+                    if(fmt === 'page') txt = `Page ${pageNum}`;
+                    const { width } = p.getSize();
+                    const tw = font.widthOfTextAtSize(txt, 10);
+                    let x = 20;
+                    if(numPos === 'center') x = (width - tw)/2;
+                    if(numPos === 'right') x = width - tw - 20;
+                    p.drawText(txt, { x, y: 20, size: 10, font, color: rgb(col.r, col.g, col.b) });
+                });
+                downloadBlob(await pdf.save(), "numbered.pdf");
+             } catch(e) { alert(e); }
+        });
+
+        // ========================
+        // TAB 4: PDF TO IMAGE
+        // ========================
+        let pdf2imgFiles = [];
+        setupDragDrop('pdf2img-initial-drop', 'file-input-pdf2img', (files) => handlePdf2ImgFiles(files));
+        setupDragDrop('pdf2img-list-container', 'file-input-pdf2img', (files) => handlePdf2ImgFiles(files));
+
+        document.getElementById('pdf2img-naming').addEventListener('change', (e) => {
+            const customInput = document.getElementById('pdf2img-custom-name');
+            if (e.target.value === 'sequential') customInput.classList.remove('hidden');
+            else customInput.classList.add('hidden');
+        });
+
+        function handlePdf2ImgFiles(files) {
+            Array.from(files).forEach(f => {
+                if(f.type === 'application/pdf') pdf2imgFiles.push(f);
+            });
+            renderSortableListWithThumbnail('pdf2img-list', pdf2imgFiles, 'pdf2img', 'pdf2img-controls', 'pdf2img-initial-drop');
+        }
+
+        document.getElementById('btn-exec-pdf2img').addEventListener('click', async () => {
+            if(pdf2imgFiles.length === 0) return;
+            const btn = document.getElementById('btn-exec-pdf2img');
+            btn.innerText = "変換中...";
+            btn.disabled = true;
+
+            try {
+                const format = document.getElementById('pdf2img-format').value;
+                const mime = format === 'jpeg' ? 'image/jpeg' : 'image/png';
+                const ext = format === 'jpeg' ? 'jpg' : 'png';
+                const naming = document.getElementById('pdf2img-naming').value;
+                const customName = document.getElementById('pdf2img-custom-name').value || 'image';
+                
+                const zip = new JSZip();
+                let globalSeq = 1;
+
+                for (const file of pdf2imgFiles) {
+                    const arrayBuffer = await file.arrayBuffer();
+                    const loadingTask = pdfjsLib.getDocument(new Uint8Array(arrayBuffer));
+                    const pdf = await loadingTask.promise;
+                    const originalName = file.name.replace(/\.[^/.]+$/, "");
+
+                    for(let i=1; i<=pdf.numPages; i++) {
+                        const page = await pdf.getPage(i);
+                        const viewport = page.getViewport({ scale: 2.0 });
+                        const canvas = document.createElement('canvas');
+                        const ctx = canvas.getContext('2d');
+                        canvas.height = viewport.height;
+                        canvas.width = viewport.width;
+
+                        await page.render({ canvasContext: ctx, viewport: viewport }).promise;
+                        
+                        const dataUrl = canvas.toDataURL(mime, 0.9);
+                        const base64 = dataUrl.split(',')[1];
+                        
+                        let fileName;
+                        if (naming === 'original') {
+                            fileName = `${originalName}_${String(i).padStart(3, '0')}.${ext}`;
+                        } else {
+                            fileName = `${customName}_${String(globalSeq).padStart(3, '0')}.${ext}`;
+                            globalSeq++;
+                        }
+                        
+                        zip.file(fileName, base64, {base64: true});
+                    }
+                }
+                
+                const content = await zip.generateAsync({type:"blob"});
+                const link = document.createElement('a');
+                link.href = URL.createObjectURL(content);
+                link.download = "images.zip";
+                link.click();
+            } catch(e) {
+                alert("エラー: " + e.message);
+                console.error(e);
+            } finally {
+                btn.innerText = "画像に変換してダウンロード (ZIP)";
+                btn.disabled = false;
+            }
+        });
+
+        // ========================
+        // TAB 5: IMAGE TO PDF
+        // ========================
+        let imgFiles = [];
+        setupDragDrop('img2pdf-initial-drop', 'file-input-img2pdf', (files) => handleImgFiles(files));
+        setupDragDrop('img2pdf-list-container', 'file-input-img2pdf', (files) => handleImgFiles(files));
+
+        function handleImgFiles(files) {
+            const validTypes = ['image/png', 'image/jpeg', 'image/jpg'];
+            let invalidCount = 0;
+
+            Array.from(files).forEach(f => {
+                if(validTypes.includes(f.type)) {
+                    imgFiles.push(f);
+                } else {
+                    invalidCount++;
+                }
+            });
+
+            if (invalidCount > 0) {
+                alert(`${invalidCount}個のファイルは画像(PNG/JPG)ではないためスキップされました。`);
+            }
+
+            renderSortableListWithThumbnail('img2pdf-list', imgFiles, 'img2pdf', 'img2pdf-list-container', 'img2pdf-initial-drop');
+        }
+
+        document.getElementById('btn-exec-img2pdf').addEventListener('click', async () => {
+            const btn = document.getElementById('btn-exec-img2pdf');
+            btn.innerText = "変換中...";
+            try {
+                const pdf = await PDFDocument.create();
+                for(const file of imgFiles) {
+                    const ab = await file.arrayBuffer();
+                    let img;
+                    if(file.type.includes('jpeg') || file.type.includes('jpg')) {
+                        img = await pdf.embedJpg(ab);
+                    } else if (file.type.includes('png')) {
+                        img = await pdf.embedPng(ab);
+                    } else { continue; }
+                    const page = pdf.addPage([img.width, img.height]);
+                    page.drawImage(img, { x: 0, y: 0, width: img.width, height: img.height });
+                }
+                downloadBlob(await pdf.save(), "images.pdf");
+            } catch(e) { alert("エラー: " + e.message); }
+            finally { btn.innerText = "PDFを作成してダウンロード"; }
+        });
+
+        // --- UTILS ---
+        function hexToRgb(hex) {
+            const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+            return result ? { r: parseInt(result[1], 16)/255, g: parseInt(result[2], 16)/255, b: parseInt(result[3], 16)/255 } : { r: 0, g: 0, b: 0 };
+        }
+        function downloadBlob(bytes, filename) {
+            const blob = new Blob([bytes], { type: 'application/pdf' });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = filename;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+    </script>
+</body>
+</html>
